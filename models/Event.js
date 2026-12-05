@@ -66,6 +66,9 @@ const eventSchema = new mongoose.Schema(
     // of the two required.
     coverImageUrl: { type: String, default: null },
     coverVideoUrl: { type: String, default: null },
+    // Optional PDF the organizer can attach with their own terms and
+    // conditions for the event.
+    termsUrl: { type: String, default: null },
     status: { type: String, enum: STATUSES, required: true, default: 'draft' },
     publishedAt: { type: Date, default: null },
   },

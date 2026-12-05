@@ -58,6 +58,7 @@ const notifyEventCancelled = async (event, userIds, { linkEvent = false } = {}) 
 const createEvent = async (req, res) => {
   const coverImageFile = req.files?.coverImage?.[0];
   const coverVideoFile = req.files?.coverVideo?.[0];
+  const termsPdfFile = req.files?.termsPdf?.[0];
 
   const {
     title,
@@ -81,11 +82,13 @@ const createEvent = async (req, res) => {
   if (!isDraft && eventType === 'other' && !(customEventType || '').trim()) {
     if (coverImageFile) deleteUploadedFile(`/uploads/${coverImageFile.filename}`);
     if (coverVideoFile) deleteUploadedFile(`/uploads/${coverVideoFile.filename}`);
+    if (termsPdfFile) deleteUploadedFile(`/uploads/${termsPdfFile.filename}`);
     return res.status(400).json({ message: 'Indica de qué tipo de evento se trata' });
   }
 
   const coverImageUrl = coverImageFile ? `/uploads/${coverImageFile.filename}` : null;
   const coverVideoUrl = coverVideoFile ? `/uploads/${coverVideoFile.filename}` : null;
+  const termsUrl = termsPdfFile ? `/uploads/${termsPdfFile.filename}` : null;
 
   const location = await geocodeLocation(city, country);
 
@@ -105,12 +108,14 @@ const createEvent = async (req, res) => {
       requiresPhoneNumber: requiresPhoneNumber === 'true' || requiresPhoneNumber === true,
       coverImageUrl,
       coverVideoUrl,
+      termsUrl,
       status: status || 'draft',
       publishedAt: status === 'published' ? new Date() : null,
     });
   } catch (err) {
     if (coverImageUrl) deleteUploadedFile(coverImageUrl);
     if (coverVideoUrl) deleteUploadedFile(coverVideoUrl);
+    if (termsUrl) deleteUploadedFile(termsUrl);
     if (err.name === 'ValidationError') {
       const message = Object.values(err.errors).map((e) => e.message).join(', ');
       return res.status(400).json({ message });
@@ -127,12 +132,14 @@ const updateEvent = async (req, res) => {
   const { eventId } = req.params;
   const coverImageFile = req.files?.coverImage?.[0];
   const coverVideoFile = req.files?.coverVideo?.[0];
+  const termsPdfFile = req.files?.termsPdf?.[0];
 
   const event = await Event.findById(eventId);
   if (!event) return res.status(404).json({ message: 'Evento no encontrado' });
   if (event.ownerUserId.toString() !== req.userId) {
     if (coverImageFile) deleteUploadedFile(`/uploads/${coverImageFile.filename}`);
     if (coverVideoFile) deleteUploadedFile(`/uploads/${coverVideoFile.filename}`);
+    if (termsPdfFile) deleteUploadedFile(`/uploads/${termsPdfFile.filename}`);
     return res.status(403).json({ message: 'No autorizado' });
   }
 
@@ -150,6 +157,7 @@ const updateEvent = async (req, res) => {
     status,
     removeCoverImage,
     removeCoverVideo,
+    removeTermsPdf,
   } = req.body;
 
   // A draft only needs a title - everything else can be filled in later.
@@ -158,6 +166,7 @@ const updateEvent = async (req, res) => {
   if (!isDraft && eventType === 'other' && !(customEventType || event.customEventType || '').trim()) {
     if (coverImageFile) deleteUploadedFile(`/uploads/${coverImageFile.filename}`);
     if (coverVideoFile) deleteUploadedFile(`/uploads/${coverVideoFile.filename}`);
+    if (termsPdfFile) deleteUploadedFile(`/uploads/${termsPdfFile.filename}`);
     return res.status(400).json({ message: 'Indica de qué tipo de evento se trata' });
   }
 
@@ -193,6 +202,7 @@ const updateEvent = async (req, res) => {
 
   const previousCoverImageUrl = event.coverImageUrl;
   const previousCoverVideoUrl = event.coverVideoUrl;
+  const previousTermsUrl = event.termsUrl;
   if (coverImageFile) {
     event.coverImageUrl = `/uploads/${coverImageFile.filename}`;
   } else if (removeCoverImage === 'true' || removeCoverImage === true) {
@@ -203,12 +213,18 @@ const updateEvent = async (req, res) => {
   } else if (removeCoverVideo === 'true' || removeCoverVideo === true) {
     event.coverVideoUrl = null;
   }
+  if (termsPdfFile) {
+    event.termsUrl = `/uploads/${termsPdfFile.filename}`;
+  } else if (removeTermsPdf === 'true' || removeTermsPdf === true) {
+    event.termsUrl = null;
+  }
 
   try {
     await event.save();
   } catch (err) {
     if (coverImageFile) deleteUploadedFile(`/uploads/${coverImageFile.filename}`);
     if (coverVideoFile) deleteUploadedFile(`/uploads/${coverVideoFile.filename}`);
+    if (termsPdfFile) deleteUploadedFile(`/uploads/${termsPdfFile.filename}`);
     if (err.name === 'ValidationError') {
       const message = Object.values(err.errors).map((e) => e.message).join(', ');
       return res.status(400).json({ message });
@@ -218,8 +234,10 @@ const updateEvent = async (req, res) => {
 
   if (coverImageFile && previousCoverImageUrl) deleteUploadedFile(previousCoverImageUrl);
   if (coverVideoFile && previousCoverVideoUrl) deleteUploadedFile(previousCoverVideoUrl);
+  if (termsPdfFile && previousTermsUrl) deleteUploadedFile(previousTermsUrl);
   if (removeCoverImage === 'true' && previousCoverImageUrl) deleteUploadedFile(previousCoverImageUrl);
   if (removeCoverVideo === 'true' && previousCoverVideoUrl) deleteUploadedFile(previousCoverVideoUrl);
+  if (removeTermsPdf === 'true' && previousTermsUrl) deleteUploadedFile(previousTermsUrl);
 
   if (isNewlyPublished) await notifyFavoritesOfNewEvent(event);
   if (isNewlyCancelled) {
@@ -291,6 +309,7 @@ const deleteEvent = async (req, res) => {
   await event.deleteOne();
   deleteUploadedFile(event.coverImageUrl);
   deleteUploadedFile(event.coverVideoUrl);
+  deleteUploadedFile(event.termsUrl);
 
   if (cancelledLogs.length > 0) await CancelledReservation.insertMany(cancelledLogs);
 
