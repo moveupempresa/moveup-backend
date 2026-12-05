@@ -59,8 +59,17 @@ const createEvent = async (req, res) => {
   const coverImageFile = req.files?.coverImage?.[0];
   const coverVideoFile = req.files?.coverVideo?.[0];
 
-  const { title, description, city, country, reservationEnabled, status, eventType, customEventType } =
-    req.body;
+  const {
+    title,
+    description,
+    city,
+    country,
+    reservationEnabled,
+    requiresPhoneNumber,
+    status,
+    eventType,
+    customEventType,
+  } = req.body;
   const style = JSON.parse(req.body.style || '[]');
   // A draft only needs a title - everything else can be filled in later.
   const isDraft = (status || 'draft') === 'draft';
@@ -93,6 +102,7 @@ const createEvent = async (req, res) => {
       country: country || '',
       location,
       reservationEnabled: reservationEnabled === 'true' || reservationEnabled === true,
+      requiresPhoneNumber: requiresPhoneNumber === 'true' || requiresPhoneNumber === true,
       coverImageUrl,
       coverVideoUrl,
       status: status || 'draft',
@@ -136,6 +146,7 @@ const updateEvent = async (req, res) => {
     locationType,
     visibility,
     reservationEnabled,
+    requiresPhoneNumber,
     status,
     removeCoverImage,
     removeCoverVideo,
@@ -168,6 +179,9 @@ const updateEvent = async (req, res) => {
   if (visibility !== undefined) event.visibility = visibility;
   if (reservationEnabled !== undefined) {
     event.reservationEnabled = reservationEnabled === 'true' || reservationEnabled === true;
+  }
+  if (requiresPhoneNumber !== undefined) {
+    event.requiresPhoneNumber = requiresPhoneNumber === 'true' || requiresPhoneNumber === true;
   }
   if (req.body.style !== undefined) event.style = JSON.parse(req.body.style || '[]');
   const isNewlyPublished = status === 'published' && event.status !== 'published';

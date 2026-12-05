@@ -59,6 +59,9 @@ const eventSchema = new mongoose.Schema(
     locationType: { type: String, enum: LOCATION_TYPES, default: 'presential' },
     visibility: { type: String, enum: VISIBILITIES, default: 'public' },
     reservationEnabled: { type: Boolean, default: false },
+    // Whether the organizer wants to ask attendees for a phone number when
+    // they reserve, in addition to the always-available reservation flow.
+    requiresPhoneNumber: { type: Boolean, default: false },
     // The cover is a small carousel: an image and/or a video, at least one
     // of the two required.
     coverImageUrl: { type: String, default: null },
