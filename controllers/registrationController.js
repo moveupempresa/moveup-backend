@@ -951,8 +951,14 @@ const setPackPaymentStatus = async (req, res) => {
     pack.paymentType === 'bizum' &&
     registration.hasPaid &&
     registration.status === 'awaiting_payment';
+  // awaiting_payment doesn't occupy capacity, so by the time the organizer
+  // marks it paid, someone else may have taken the last spot - re-check
+  // before confirming instead of blindly overbooking the session(s).
+  let capacityLost = false;
   if (nowConfirmed) {
-    registration.status = 'confirmed';
+    const relevantSessionIds = relevantSessionIdsForPackRegistration(pack, registration);
+    capacityLost = await packSessionsAreFull(eventId, relevantSessionIds);
+    registration.status = capacityLost ? 'waitlisted' : 'confirmed';
     registration.awaitingPaymentSince = null;
   }
 
@@ -961,8 +967,10 @@ const setPackPaymentStatus = async (req, res) => {
   if (nowConfirmed) {
     await Notification.create({
       userId,
-      type: 'signed_up',
-      message: `Te has inscrito a ${TARGET_CONFIG.pack.label(pack)}`,
+      type: capacityLost ? 'waitlisted' : 'signed_up',
+      message: capacityLost
+        ? `El aforo de ${TARGET_CONFIG.pack.label(pack)} se completó antes de poder confirmar tu plaza. Te hemos puesto en la lista de espera y te avisaremos si se libera un hueco. Como ya has pagado, contacta con el organizador del evento para resolverlo - ATRYUM no gestiona los pagos.`
+        : `Te has inscrito a ${TARGET_CONFIG.pack.label(pack)}`,
       relatedEventId: eventId,
     });
   }
@@ -1018,18 +1026,27 @@ const uploadPaymentProof = async (req, res) => {
   const wasAwaitingPayment = registration.status === 'awaiting_payment';
   registration.paymentProofUrl = uploadedUrl;
   registration.hasPaid = true;
+  // awaiting_payment doesn't occupy capacity, so two students can both get
+  // this far on the last spot - re-check right before confirming instead
+  // of blindly overbooking the session(s) this pack covers.
+  let capacityLost = false;
   if (wasAwaitingPayment) {
-    registration.status = 'confirmed';
+    const relevantSessionIds = relevantSessionIdsForPackRegistration(pack, registration);
+    capacityLost = await packSessionsAreFull(eventId, relevantSessionIds);
+    registration.status = capacityLost ? 'waitlisted' : 'confirmed';
     registration.awaitingPaymentSince = null;
   }
   await registration.save();
   deleteUploadedFile(previousProof);
 
   const payer = await User.findById(req.userId);
+  const packLabel = TARGET_CONFIG.pack.label(pack);
   await Notification.create({
     userId: event.ownerUserId,
     type: 'payment_proof_submitted',
-    message: `${payer.username} ha subido un comprobante de pago de ${TARGET_CONFIG.pack.label(pack)}`,
+    message: capacityLost
+      ? `${payer.username} subió un comprobante de pago de ${packLabel}, pero el aforo ya se había completado. Su plaza quedó en lista de espera - contacta con ${payer.username} para resolver el pago.`
+      : `${payer.username} ha subido un comprobante de pago de ${packLabel}`,
     relatedUserId: req.userId,
     relatedEventId: eventId,
     relatedTargetType: 'pack',
@@ -1038,8 +1055,10 @@ const uploadPaymentProof = async (req, res) => {
   if (wasAwaitingPayment) {
     await Notification.create({
       userId: req.userId,
-      type: 'signed_up',
-      message: `Te has inscrito a ${TARGET_CONFIG.pack.label(pack)}`,
+      type: capacityLost ? 'waitlisted' : 'signed_up',
+      message: capacityLost
+        ? `El aforo de ${packLabel} se completó antes de poder confirmar tu plaza. Te hemos puesto en la lista de espera y te avisaremos si se libera un hueco. Como ya has pagado, contacta con el organizador del evento para resolverlo - ATRYUM no gestiona los pagos.`
+        : `Te has inscrito a ${packLabel}`,
       relatedEventId: eventId,
     });
   }
