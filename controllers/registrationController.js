@@ -17,11 +17,12 @@ const { deleteUploadedFile } = require('../utils/fileUtils');
 // only type that still confirms the spot immediately with no payment gate.
 const SELF_PAY_TYPES = ['online', 'bizum', 'bank_transfer'];
 
-// A payment hold blocks its spot just like a confirmed one - that's the
-// whole point of the 15-minute window shown to the student (see
-// PaymentScreen's countdown banner): nobody else should be able to take it
-// while it's still being paid. Occupancy/capacity math must count both.
-const OCCUPYING_STATUSES = ['confirmed', 'awaiting_payment'];
+// A payment hold or a pending approval request blocks its spot just like a
+// confirmed one - first come, first held: whoever asked first (or is still
+// paying) keeps the spot reserved while that's being decided, so nobody
+// else can take it out from under them. Occupancy/capacity math must count
+// all three.
+const OCCUPYING_STATUSES = ['confirmed', 'awaiting_payment', 'pending'];
 
 // Notifies everyone who bookmarked this event (Descubrimiento > Eventos
 // guardados), excluding anyone already notified through another channel.
