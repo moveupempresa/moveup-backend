@@ -11,6 +11,7 @@ const eventRoutes = require('./routes/eventRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const appRoutes = require('./routes/appRoutes');
 const { startReminderJob } = require('./utils/reminderJob');
+const { startPaymentHoldExpiryJob } = require('./utils/paymentHoldJob');
 
 const app = express();
 const DB = process.env.MONGODB_URI;
@@ -40,6 +41,7 @@ const PORT = process.env.PORT || 3000;
 mongoose.connect(DB).then(()=>{
     console.log('MongoDB Connected');
     startReminderJob();
+    startPaymentHoldExpiryJob();
 });
 
 //start the server and listen on the specified port

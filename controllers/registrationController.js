@@ -296,6 +296,7 @@ const createHandlers = (targetType) => {
 
       if (existing) {
         existing.status = 'awaiting_payment';
+        existing.awaitingPaymentSince = new Date();
         if (selectedSessionIds) existing.selectedSessionIds = selectedSessionIds;
         if (phone) existing.phone = phone;
         await existing.save();
@@ -306,6 +307,7 @@ const createHandlers = (targetType) => {
           targetType,
           targetId,
           status: 'awaiting_payment',
+          awaitingPaymentSince: new Date(),
           ...(selectedSessionIds ? { selectedSessionIds } : {}),
           ...(phone ? { phone } : {}),
         });
@@ -679,6 +681,7 @@ const approvePackRequest = async (req, res) => {
 
   const requiresPayment = SELF_PAY_TYPES.includes(pack.paymentType);
   registration.status = requiresPayment ? 'awaiting_payment' : 'confirmed';
+  if (requiresPayment) registration.awaitingPaymentSince = new Date();
   await registration.save();
 
   await Notification.create({
@@ -761,7 +764,10 @@ const setPackPaymentStatus = async (req, res) => {
     pack.paymentType === 'bizum' &&
     registration.hasPaid &&
     registration.status === 'awaiting_payment';
-  if (nowConfirmed) registration.status = 'confirmed';
+  if (nowConfirmed) {
+    registration.status = 'confirmed';
+    registration.awaitingPaymentSince = null;
+  }
 
   await registration.save();
 
@@ -825,7 +831,10 @@ const uploadPaymentProof = async (req, res) => {
   const wasAwaitingPayment = registration.status === 'awaiting_payment';
   registration.paymentProofUrl = uploadedUrl;
   registration.hasPaid = true;
-  if (wasAwaitingPayment) registration.status = 'confirmed';
+  if (wasAwaitingPayment) {
+    registration.status = 'confirmed';
+    registration.awaitingPaymentSince = null;
+  }
   await registration.save();
   deleteUploadedFile(previousProof);
 

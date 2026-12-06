@@ -34,6 +34,7 @@ const NOTIFICATION_TYPES = [
   'phone_number_required',
   'location_updated',
   'organizer_announcement',
+  'payment_hold_expired',
 ];
 
 const TARGET_TYPES = ['session', 'pack'];

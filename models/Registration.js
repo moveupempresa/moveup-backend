@@ -25,6 +25,10 @@ const registrationSchema = new mongoose.Schema(
     // Event.requiresPhoneNumber - kept per-registration rather than only on
     // the user's account, since it's specific to how to reach them for it.
     phone: { type: String, default: null, trim: true },
+    // When this registration last entered 'awaiting_payment' - paymentHoldJob
+    // deletes the hold if it's still unpaid 15 minutes after this. Cleared
+    // once the registration moves away from 'awaiting_payment'.
+    awaitingPaymentSince: { type: Date, default: null },
     selectedSessionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Session' }],
     hasPaid: { type: Boolean, default: false },
     // Screenshot the student uploads as proof of a Bizum payment. Uploading

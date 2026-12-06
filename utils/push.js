@@ -36,6 +36,7 @@ const PUSH_ENABLED_TYPES = new Set([
   'saved_event_reminder',
   'location_updated',
   'organizer_announcement',
+  'payment_hold_expired',
 ]);
 
 async function sendPushToUser(userId, { title, body, data } = {}) {
