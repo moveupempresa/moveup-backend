@@ -510,7 +510,19 @@ const createHandlers = (targetType) => {
       const confirmedCount = await countConfirmed(targetType, target._id);
       if (confirmedCount >= target.capacity) return;
 
-      if (confirmedCount === target.capacity - 1) {
+      // Promote whoever has been waiting longest, same deterministic
+      // FIFO model as packs - no more mass notify-and-race between
+      // everyone on the list.
+      const next = await Registration.findOne({
+        targetType,
+        targetId: target._id,
+        status: 'waitlisted',
+      }).sort({ createdAt: 1 });
+
+      // Only announce the spot as "freed" to the owner/watchers if nobody
+      // on the waitlist is about to auto-claim it - otherwise it never
+      // actually becomes available for a new direct signup.
+      if (!next && confirmedCount === target.capacity - 1) {
         await Notification.create({
           userId: ownerUserId,
           type: 'spot_freed',
@@ -526,23 +538,45 @@ const createHandlers = (targetType) => {
         );
       }
 
-      const waitlisted = await Registration.find({
-        targetType,
-        targetId: target._id,
-        status: 'waitlisted',
-      });
-      if (waitlisted.length > 0) {
-        await Notification.insertMany(
-          waitlisted.map((w) => ({
-            userId: w.userId,
-            type: 'spot_available',
-            message: `¡Hay un cupo disponible en ${label(target)}!`,
-            relatedEventId: target.eventId,
-          }))
-        );
-        await Registration.deleteMany({
-          _id: { $in: waitlisted.map((w) => w._id) },
+      if (next) {
+        next.status = 'confirmed';
+        await next.save();
+
+        await Notification.create({
+          userId: next.userId,
+          type: 'signed_up',
+          message: `¡Se liberó un cupo en ${label(target)} y tu reserva se confirmó automáticamente!`,
+          relatedEventId: target.eventId,
         });
+        if (ownerUserId.toString() !== next.userId.toString()) {
+          const requester = await User.findById(next.userId);
+          await Notification.create({
+            userId: ownerUserId,
+            type: 'new_registration',
+            message: `${requester?.username || 'Alguien'} (desde la lista de espera) se ha inscrito a ${label(target)}`,
+            relatedUserId: next.userId,
+            relatedEventId: target.eventId,
+            relatedTargetType: targetType,
+            relatedTargetId: target._id,
+          });
+        }
+
+        const updatedCount = await countConfirmed(targetType, target._id);
+        if (updatedCount === target.capacity) {
+          await Notification.create({
+            userId: ownerUserId,
+            type: 'capacity_full',
+            message: `El aforo de ${label(target)} está completo`,
+            relatedEventId: target.eventId,
+            relatedTargetType: targetType,
+            relatedTargetId: target._id,
+          });
+          await notifySavedEventWatchers(
+            target.eventId,
+            'saved_event_capacity_full',
+            `El aforo de ${label(target)} está completo`
+          );
+        }
       }
 
       // A pack covering this session may also have waitlisted candidates
