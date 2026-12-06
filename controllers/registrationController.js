@@ -108,26 +108,33 @@ const findPackRegistrationsForSession = async (eventId, sessionId, status) => {
 // True occupancy of a session's capacity: direct confirmed signups plus
 // anyone who occupies it indirectly through a confirmed (or still-paying)
 // pack (fixed pack covering it, or customizable pack where it was selected).
-const countSessionOccupancy = async (eventId, sessionId) => {
+// excludeRegistrationId lets a registration that already holds its own spot
+// (as awaiting_payment) re-check capacity when confirming payment without
+// counting itself as "someone else" filling it.
+const countSessionOccupancy = async (eventId, sessionId, excludeRegistrationId) => {
   const directCount = await Registration.countDocuments({
     targetType: 'session',
     targetId: sessionId,
     status: { $in: OCCUPYING_STATUSES },
+    ...(excludeRegistrationId ? { _id: { $ne: excludeRegistrationId } } : {}),
   });
   const { registrations } = await findPackRegistrationsForSession(eventId, sessionId, {
     $in: OCCUPYING_STATUSES,
   });
-  return directCount + registrations.length;
+  const relevant = excludeRegistrationId
+    ? registrations.filter((r) => r._id.toString() !== excludeRegistrationId.toString())
+    : registrations;
+  return directCount + relevant.length;
 };
 
 // A pack has no capacity of its own - it's full if any session relevant to
 // this booking (every session, for a fixed pack; only the ones actually
 // being selected, for a customizable one) has no room left.
-const packSessionsAreFull = async (eventId, sessionIds) => {
+const packSessionsAreFull = async (eventId, sessionIds, excludeRegistrationId) => {
   for (const sessionId of sessionIds) {
     const session = await Session.findById(sessionId);
     if (!session || session.isUnlimitedCapacity || session.capacity == null) continue;
-    const occupancy = await countSessionOccupancy(eventId, sessionId);
+    const occupancy = await countSessionOccupancy(eventId, sessionId, excludeRegistrationId);
     if (occupancy >= session.capacity) return true;
   }
   return false;
@@ -970,13 +977,14 @@ const setPackPaymentStatus = async (req, res) => {
     pack.paymentType === 'bizum' &&
     registration.hasPaid &&
     registration.status === 'awaiting_payment';
-  // awaiting_payment doesn't occupy capacity, so by the time the organizer
-  // marks it paid, someone else may have taken the last spot - re-check
-  // before confirming instead of blindly overbooking the session(s).
+  // This registration already occupies its spot as awaiting_payment, so
+  // excludeRegistrationId keeps it from being counted as "someone else"
+  // filling its own slot - only a genuinely different occupant should be
+  // able to make this check report the session as full.
   let capacityLost = false;
   if (nowConfirmed) {
     const relevantSessionIds = relevantSessionIdsForPackRegistration(pack, registration);
-    capacityLost = await packSessionsAreFull(eventId, relevantSessionIds);
+    capacityLost = await packSessionsAreFull(eventId, relevantSessionIds, registration._id);
     registration.status = capacityLost ? 'waitlisted' : 'confirmed';
     registration.awaitingPaymentSince = null;
   }
@@ -1045,13 +1053,14 @@ const uploadPaymentProof = async (req, res) => {
   const wasAwaitingPayment = registration.status === 'awaiting_payment';
   registration.paymentProofUrl = uploadedUrl;
   registration.hasPaid = true;
-  // awaiting_payment doesn't occupy capacity, so two students can both get
-  // this far on the last spot - re-check right before confirming instead
-  // of blindly overbooking the session(s) this pack covers.
+  // This registration already occupies its spot as awaiting_payment, so
+  // excludeRegistrationId keeps it from being counted as "someone else"
+  // filling its own slot - only a genuinely different occupant should be
+  // able to make this check report the session as full.
   let capacityLost = false;
   if (wasAwaitingPayment) {
     const relevantSessionIds = relevantSessionIdsForPackRegistration(pack, registration);
-    capacityLost = await packSessionsAreFull(eventId, relevantSessionIds);
+    capacityLost = await packSessionsAreFull(eventId, relevantSessionIds, registration._id);
     registration.status = capacityLost ? 'waitlisted' : 'confirmed';
     registration.awaitingPaymentSince = null;
   }
