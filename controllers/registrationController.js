@@ -121,6 +121,105 @@ const packSessionsAreFull = async (eventId, sessionIds) => {
   return false;
 };
 
+// A pack's relevant sessions for capacity purposes: every session it
+// covers for a fixed pack, or just whichever ones this particular
+// registration asked for on a customizable one.
+const relevantSessionIdsForPackRegistration = (pack, registration) =>
+  pack.packType === 'fixed'
+    ? pack.sessionIds.map((id) => id.toString())
+    : (registration.selectedSessionIds || []).map((id) => id.toString());
+
+// Packs have no capacity of their own - freeing a spot in one of their
+// sessions means re-checking every pack (not just the one that was just
+// cancelled) that also needs that session. Candidates are promoted in the
+// order they joined the waitlist, but only those who now have room in
+// EVERY session their pack needs - a pack needing several sessions can
+// still lose this spot to one that only needed this one, if it's still
+// blocked on another of its sessions.
+const promoteWaitlistForSession = async (eventId, sessionId) => {
+  const session = await Session.findById(sessionId);
+  if (!session || session.isUnlimitedCapacity || session.capacity == null) return;
+
+  const packs = await Pack.find({ eventId, sessionIds: sessionId });
+  if (packs.length === 0) return;
+  const packById = {};
+  packs.forEach((p) => {
+    packById[p._id.toString()] = p;
+  });
+
+  const event = await Event.findById(eventId);
+  if (!event) return;
+
+  const candidates = await Registration.find({
+    targetType: 'pack',
+    targetId: { $in: packs.map((p) => p._id) },
+    status: 'waitlisted',
+  }).sort({ createdAt: 1 });
+
+  for (const registration of candidates) {
+    const pack = packById[registration.targetId.toString()];
+    if (!pack) continue;
+    const relevantSessionIds = relevantSessionIdsForPackRegistration(pack, registration);
+    if (!relevantSessionIds.includes(sessionId.toString())) continue;
+    if (await packSessionsAreFull(eventId, relevantSessionIds)) continue;
+
+    const requiresApproval = pack.approvalMode === 'manual';
+    const requiresPayment = SELF_PAY_TYPES.includes(pack.paymentType);
+    registration.status = requiresApproval ? 'pending' : requiresPayment ? 'awaiting_payment' : 'confirmed';
+    if (requiresPayment) registration.awaitingPaymentSince = new Date();
+    await registration.save();
+
+    const packLabel = TARGET_CONFIG.pack.label(pack);
+    const requester = await User.findById(registration.userId);
+    const requesterName = requester?.username || 'Alguien';
+
+    if (requiresApproval) {
+      await Notification.create({
+        userId: registration.userId,
+        type: 'spot_available',
+        message: `Se liberó un cupo en ${packLabel}. Hemos enviado tu solicitud, que ahora está pendiente de aprobación del profesor.`,
+        relatedEventId: eventId,
+      });
+      await Notification.create({
+        userId: event.ownerUserId,
+        type: 'signup_request',
+        message: `${requesterName} (desde la lista de espera) quiere unirse a ${packLabel}`,
+        relatedUserId: registration.userId,
+        relatedEventId: eventId,
+        relatedTargetType: 'pack',
+        relatedTargetId: pack._id,
+      });
+    } else if (requiresPayment) {
+      await Notification.create({
+        userId: registration.userId,
+        type: 'payment_required',
+        message: `Se liberó un cupo en ${packLabel}. Completa el pago para reservar tu plaza.`,
+        relatedEventId: eventId,
+        relatedTargetType: 'pack',
+        relatedTargetId: pack._id,
+      });
+    } else {
+      await Notification.create({
+        userId: registration.userId,
+        type: 'signed_up',
+        message: `¡Se liberó un cupo en ${packLabel} y tu reserva se confirmó automáticamente!`,
+        relatedEventId: eventId,
+      });
+      if (event.ownerUserId.toString() !== registration.userId.toString()) {
+        await Notification.create({
+          userId: event.ownerUserId,
+          type: 'new_registration',
+          message: `${requesterName} (desde la lista de espera) se ha inscrito a ${packLabel}`,
+          relatedUserId: registration.userId,
+          relatedEventId: eventId,
+          relatedTargetType: 'pack',
+          relatedTargetId: pack._id,
+        });
+      }
+    }
+  }
+};
+
 const createHandlers = (targetType) => {
   const { Model, paramName, label } = TARGET_CONFIG[targetType];
 
@@ -405,45 +504,60 @@ const createHandlers = (targetType) => {
     return res.status(200).json({ status: 'confirmed', confirmedCount });
   };
 
-  const freeUpSpot = async (target, ownerUserId) => {
-    if (isUnlimited(target)) return;
-    const confirmedCount = await countConfirmed(targetType, target._id);
-    if (confirmedCount >= target.capacity) return;
+  const freeUpSpot = async (target, ownerUserId, registration) => {
+    if (targetType === 'session') {
+      if (isUnlimited(target)) return;
+      const confirmedCount = await countConfirmed(targetType, target._id);
+      if (confirmedCount >= target.capacity) return;
 
-    if (confirmedCount === target.capacity - 1) {
-      await Notification.create({
-        userId: ownerUserId,
-        type: 'spot_freed',
-        message: `Se ha liberado una plaza en ${label(target)}`,
-        relatedEventId: target.eventId,
-        relatedTargetType: targetType,
-        relatedTargetId: target._id,
+      if (confirmedCount === target.capacity - 1) {
+        await Notification.create({
+          userId: ownerUserId,
+          type: 'spot_freed',
+          message: `Se ha liberado una plaza en ${label(target)}`,
+          relatedEventId: target.eventId,
+          relatedTargetType: targetType,
+          relatedTargetId: target._id,
+        });
+        await notifySavedEventWatchers(
+          target.eventId,
+          'saved_event_spot_freed',
+          `Se ha liberado una plaza en ${label(target)}`
+        );
+      }
+
+      const waitlisted = await Registration.find({
+        targetType,
+        targetId: target._id,
+        status: 'waitlisted',
       });
-      await notifySavedEventWatchers(
-        target.eventId,
-        'saved_event_spot_freed',
-        `Se ha liberado una plaza en ${label(target)}`
-      );
+      if (waitlisted.length > 0) {
+        await Notification.insertMany(
+          waitlisted.map((w) => ({
+            userId: w.userId,
+            type: 'spot_available',
+            message: `¡Hay un cupo disponible en ${label(target)}!`,
+            relatedEventId: target.eventId,
+          }))
+        );
+        await Registration.deleteMany({
+          _id: { $in: waitlisted.map((w) => w._id) },
+        });
+      }
+
+      // A pack covering this session may also have waitlisted candidates
+      // now able to book it.
+      await promoteWaitlistForSession(target.eventId, target._id);
+      return;
     }
 
-    const waitlisted = await Registration.find({
-      targetType,
-      targetId: target._id,
-      status: 'waitlisted',
-    });
-    if (waitlisted.length === 0) return;
-
-    await Notification.insertMany(
-      waitlisted.map((w) => ({
-        userId: w.userId,
-        type: 'spot_available',
-        message: `¡Hay un cupo disponible en ${label(target)}!`,
-        relatedEventId: target.eventId,
-      }))
-    );
-    await Registration.deleteMany({
-      _id: { $in: waitlisted.map((w) => w._id) },
-    });
+    // Pack: capacity lives on the sessions it covers, not the pack itself -
+    // freeing this registration frees a slot in each of those sessions, so
+    // re-run the cross-pack waitlist promotion for every one of them.
+    const sessionIds = relevantSessionIdsForPackRegistration(target, registration);
+    for (const sessionId of sessionIds) {
+      await promoteWaitlistForSession(target.eventId, sessionId);
+    }
   };
 
   const cancelSignUp = async (req, res) => {
@@ -473,7 +587,7 @@ const createHandlers = (targetType) => {
     }
 
     if (deleted) {
-      await freeUpSpot(target, event.ownerUserId);
+      await freeUpSpot(target, event.ownerUserId, deleted);
       await logCancellation({ userId: req.userId, event, target, cancelledBy: 'self' });
 
       await Notification.create({
@@ -503,11 +617,50 @@ const createHandlers = (targetType) => {
   const joinWaitlist = async (req, res) => {
     const loaded = await loadTarget(req, res);
     if (!loaded) return;
-    const { target } = loaded;
+    const { event, target } = loaded;
     const targetId = target._id;
 
     if (await isTargetPast(target)) {
       return res.status(400).json({ message: 'Este evento ya ha finalizado' });
+    }
+
+    if (targetType === 'pack') {
+      const { selectedSessionIds, error: selectionError } = resolveSelectedSessions(req, target);
+      if (selectionError) {
+        return res.status(400).json({ message: selectionError });
+      }
+      const relevantSessionIds = selectedSessionIds ?? target.sessionIds.map(String);
+      if (!(await packSessionsAreFull(event._id, relevantSessionIds))) {
+        return res.status(400).json({ message: 'Todavía hay cupo disponible, puedes inscribirte directamente' });
+      }
+
+      const existing = await Registration.findOne({ userId: req.userId, targetType, targetId });
+      const confirmedCount = await countConfirmed(targetType, targetId);
+      if (existing) {
+        if (existing.status === 'confirmed') {
+          return res.status(200).json({ status: 'confirmed', confirmedCount });
+        }
+        if (existing.status === 'waitlisted' && selectedSessionIds) {
+          existing.selectedSessionIds = selectedSessionIds;
+          await existing.save();
+        }
+      } else {
+        await Registration.create({
+          userId: req.userId,
+          eventId: target.eventId,
+          targetType,
+          targetId,
+          status: 'waitlisted',
+          ...(selectedSessionIds ? { selectedSessionIds } : {}),
+        });
+        await Notification.create({
+          userId: req.userId,
+          type: 'waitlisted',
+          message: `Te avisaremos si hay un cupo disponible en ${label(target)}`,
+          relatedEventId: target.eventId,
+        });
+      }
+      return res.status(200).json({ status: 'waitlisted', confirmedCount });
     }
 
     if (isUnlimited(target)) {
@@ -642,7 +795,7 @@ const createHandlers = (targetType) => {
     });
     if (!deleted) return res.status(404).json({ message: 'Inscripción no encontrada' });
 
-    await freeUpSpot(target, event.ownerUserId);
+    await freeUpSpot(target, event.ownerUserId, deleted);
     await logCancellation({ userId, event, target, cancelledBy: 'organizer' });
 
     await Notification.create({
