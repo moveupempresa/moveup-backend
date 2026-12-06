@@ -8,6 +8,7 @@ const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const profileRoutes = require('./routes/profileRoutes');
 const eventRoutes = require('./routes/eventRoutes');
+const eventTemplateRoutes = require('./routes/eventTemplateRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const appRoutes = require('./routes/appRoutes');
 const { startReminderJob } = require('./utils/reminderJob');
@@ -23,6 +24,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/events', eventRoutes);
+app.use('/api/event-templates', eventTemplateRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/app', appRoutes);
 
