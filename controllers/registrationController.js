@@ -10,12 +10,12 @@ const CancelledReservation = require('../models/CancelledReservation');
 const { attachSessionsAndPacks } = require('./eventController');
 const { deleteUploadedFile } = require('../utils/fileUtils');
 
-// online/paypal/bizum/bank_transfer are "pago por la app": the spot sits at
+// online/bizum/bank_transfer are "pago por la app": the spot sits at
 // awaiting_payment until the payer uploads a screenshot as proof (see
 // uploadPaymentProof), which is what actually confirms it - none of them
 // have a gateway this app can verify against directly. Efectivo is the
 // only type that still confirms the spot immediately with no payment gate.
-const SELF_PAY_TYPES = ['online', 'paypal', 'bizum', 'bank_transfer'];
+const SELF_PAY_TYPES = ['online', 'bizum', 'bank_transfer'];
 
 // Notifies everyone who bookmarked this event (Descubrimiento > Eventos
 // guardados), excluding anyone already notified through another channel.
@@ -784,7 +784,7 @@ const setPackPaymentStatus = async (req, res) => {
 };
 
 // The student uploads a screenshot as proof of payment, for any self-pay
-// type (online/paypal/bizum/bank_transfer) - none of them have a gateway
+// type (online/bizum/bank_transfer) - none of them have a gateway
 // this app can verify against directly. This is what confirms the
 // registration (awaiting_payment -> confirmed) - the organizer can view the
 // screenshot to verify it, but their review isn't a gate on the student
