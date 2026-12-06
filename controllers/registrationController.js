@@ -17,6 +17,12 @@ const { deleteUploadedFile } = require('../utils/fileUtils');
 // only type that still confirms the spot immediately with no payment gate.
 const SELF_PAY_TYPES = ['online', 'bizum', 'bank_transfer'];
 
+// A payment hold blocks its spot just like a confirmed one - that's the
+// whole point of the 15-minute window shown to the student (see
+// PaymentScreen's countdown banner): nobody else should be able to take it
+// while it's still being paid. Occupancy/capacity math must count both.
+const OCCUPYING_STATUSES = ['confirmed', 'awaiting_payment'];
+
 // Notifies everyone who bookmarked this event (Descubrimiento > Eventos
 // guardados), excluding anyone already notified through another channel.
 const notifySavedEventWatchers = async (eventId, type, message, excludeUserIds = []) => {
@@ -100,11 +106,17 @@ const findPackRegistrationsForSession = async (eventId, sessionId, status) => {
 };
 
 // True occupancy of a session's capacity: direct confirmed signups plus
-// anyone who occupies it indirectly through a confirmed pack (fixed pack
-// covering it, or customizable pack where it was selected).
+// anyone who occupies it indirectly through a confirmed (or still-paying)
+// pack (fixed pack covering it, or customizable pack where it was selected).
 const countSessionOccupancy = async (eventId, sessionId) => {
-  const directCount = await countConfirmed('session', sessionId);
-  const { registrations } = await findPackRegistrationsForSession(eventId, sessionId, 'confirmed');
+  const directCount = await Registration.countDocuments({
+    targetType: 'session',
+    targetId: sessionId,
+    status: { $in: OCCUPYING_STATUSES },
+  });
+  const { registrations } = await findPackRegistrationsForSession(eventId, sessionId, {
+    $in: OCCUPYING_STATUSES,
+  });
   return directCount + registrations.length;
 };
 
@@ -611,13 +623,20 @@ const createHandlers = (targetType) => {
       status: 'confirmed',
     });
 
+    let abandoned = null;
     if (!deleted) {
-      await Registration.deleteOne({
+      abandoned = await Registration.findOneAndDelete({
         userId: req.userId,
         targetType,
         targetId,
         status: { $in: ['pending', 'awaiting_payment'] },
       });
+      // A payment hold blocks its spot (see OCCUPYING_STATUSES) - giving it
+      // up early must re-run the same waitlist promotion as any other
+      // freed spot, same as letting it expire would (paymentHoldJob).
+      if (abandoned?.status === 'awaiting_payment') {
+        await freeUpSpot(target, event.ownerUserId, abandoned);
+      }
     }
 
     if (deleted) {
@@ -1326,4 +1345,6 @@ module.exports = {
   getMyCancelledReservations,
   getMyPendingRequests,
   notifySavedEventWatchers,
+  promoteWaitlistForSession,
+  relevantSessionIdsForPackRegistration,
 };

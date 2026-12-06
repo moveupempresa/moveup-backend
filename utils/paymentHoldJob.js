@@ -1,6 +1,7 @@
 const Registration = require('../models/Registration');
 const Pack = require('../models/Pack');
 const Notification = require('../models/Notification');
+const { promoteWaitlistForSession, relevantSessionIdsForPackRegistration } = require('../controllers/registrationController');
 
 const CHECK_INTERVAL_MS = 60 * 1000;
 const HOLD_DURATION_MS = 15 * 60 * 1000;
@@ -38,6 +39,17 @@ const runPaymentHoldExpiry = async () => {
       relatedTargetType: 'pack',
       relatedTargetId: registration.targetId,
     });
+
+    // The hold was blocking its session(s) capacity (see OCCUPYING_STATUSES
+    // in registrationController) - letting it expire genuinely frees that
+    // spot, so re-run the same cross-pack waitlist promotion a cancellation
+    // would trigger.
+    if (pack) {
+      const sessionIds = relevantSessionIdsForPackRegistration(pack, registration);
+      for (const sessionId of sessionIds) {
+        await promoteWaitlistForSession(registration.eventId, sessionId);
+      }
+    }
   }
 };
 

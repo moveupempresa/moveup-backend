@@ -354,11 +354,17 @@ const attachSessionsAndPacks = async (events, viewerId) => {
     if (reg.status === 'pending') {
       pendingCountByTarget[key] = (pendingCountByTarget[key] || 0) + 1;
     }
-    if (reg.status === 'confirmed') {
+    // awaiting_payment blocks its spot just like confirmed does (that's the
+    // whole point of the 15-minute payment hold) - this count feeds both
+    // the "X/Y" capacity badge and the frontend's isFull gating, so it must
+    // match what the backend actually enforces, or "Reservar" would stay
+    // enabled for a spot the backend will reject.
+    if (reg.status === 'confirmed' || reg.status === 'awaiting_payment') {
       confirmedCountByTarget[key] = (confirmedCountByTarget[key] || 0) + 1;
-      // A confirmed pack registration also occupies a spot in whichever
-      // sessions it covers (all of them for a fixed pack, the chosen ones
-      // for a customizable pack), so those sessions' counts must reflect it.
+      // A confirmed (or still-paying) pack registration also occupies a spot
+      // in whichever sessions it covers (all of them for a fixed pack, the
+      // chosen ones for a customizable pack), so those sessions' counts must
+      // reflect it.
       if (reg.targetType === 'pack') {
         const pack = packById[key];
         if (pack) {
