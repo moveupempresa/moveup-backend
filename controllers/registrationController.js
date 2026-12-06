@@ -175,6 +175,11 @@ const promoteWaitlistForSession = async (eventId, sessionId) => {
     status: 'waitlisted',
   }).sort({ createdAt: 1 });
 
+  // Each call here represents exactly one newly-freed spot in this session,
+  // so at most one candidate gets it - pending/awaiting_payment don't count
+  // toward occupancy (see OCCUPYING_STATUSES), so without stopping here the
+  // loop would keep seeing "room" and hand the same spot to the next
+  // candidate too, before the first one's approval/payment is even decided.
   for (const registration of candidates) {
     const pack = packById[registration.targetId.toString()];
     if (!pack) continue;
@@ -236,6 +241,7 @@ const promoteWaitlistForSession = async (eventId, sessionId) => {
         });
       }
     }
+    return;
   }
 };
 
@@ -638,10 +644,13 @@ const createHandlers = (targetType) => {
         targetId,
         status: { $in: ['pending', 'awaiting_payment'] },
       });
-      // A payment hold blocks its spot (see OCCUPYING_STATUSES) - giving it
-      // up early must re-run the same waitlist promotion as any other
-      // freed spot, same as letting it expire would (paymentHoldJob).
-      if (abandoned?.status === 'awaiting_payment') {
+      // A payment hold blocks its spot (see OCCUPYING_STATUSES), and a
+      // pending request may be the one a waitlist promotion gave first
+      // refusal to (see promoteWaitlistForSession) - giving either up early
+      // must re-run the same waitlist promotion as any other freed spot,
+      // same as letting a hold expire would (paymentHoldJob) or the
+      // organizer rejecting the request would (rejectPackRequest).
+      if (abandoned?.status === 'awaiting_payment' || abandoned?.status === 'pending') {
         await freeUpSpot(target, event.ownerUserId, abandoned);
       }
     }
@@ -940,6 +949,15 @@ const rejectPackRequest = async (req, res) => {
     relatedTargetType: 'pack',
     relatedTargetId: packId,
   });
+
+  // This request may have been the one candidate a waitlist promotion gave
+  // first refusal to (see promoteWaitlistForSession) - rejecting it must
+  // give the next person in that queue their turn, same as it would once
+  // the organizer's decision had gone the other way and actually confirmed.
+  const sessionIds = relevantSessionIdsForPackRegistration(pack, registration);
+  for (const sessionId of sessionIds) {
+    await promoteWaitlistForSession(eventId, sessionId);
+  }
 
   const confirmedCount = await countConfirmed('pack', packId);
   return res.status(200).json({ status: null, confirmedCount });
