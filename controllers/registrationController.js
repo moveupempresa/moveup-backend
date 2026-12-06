@@ -204,6 +204,10 @@ const createHandlers = (targetType) => {
     const targetId = target._id;
     const requiresApproval = targetType === 'pack' && target.approvalMode === 'manual';
     const requiresPayment = targetType === 'pack' && SELF_PAY_TYPES.includes(target.paymentType);
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    if (event.requiresPhoneNumber && !phone) {
+      return res.status(400).json({ message: 'Indica tu número de teléfono para reservar' });
+    }
 
     if (await isTargetPast(target)) {
       return res.status(400).json({ message: 'Este evento ya ha finalizado' });
@@ -244,6 +248,7 @@ const createHandlers = (targetType) => {
       if (existing) {
         existing.status = 'pending';
         if (selectedSessionIds) existing.selectedSessionIds = selectedSessionIds;
+        if (phone) existing.phone = phone;
         await existing.save();
       } else {
         await Registration.create({
@@ -253,6 +258,7 @@ const createHandlers = (targetType) => {
           targetId,
           status: 'pending',
           ...(selectedSessionIds ? { selectedSessionIds } : {}),
+          ...(phone ? { phone } : {}),
         });
       }
 
@@ -291,6 +297,7 @@ const createHandlers = (targetType) => {
       if (existing) {
         existing.status = 'awaiting_payment';
         if (selectedSessionIds) existing.selectedSessionIds = selectedSessionIds;
+        if (phone) existing.phone = phone;
         await existing.save();
       } else {
         await Registration.create({
@@ -300,6 +307,7 @@ const createHandlers = (targetType) => {
           targetId,
           status: 'awaiting_payment',
           ...(selectedSessionIds ? { selectedSessionIds } : {}),
+          ...(phone ? { phone } : {}),
         });
       }
       await Notification.create({
@@ -332,6 +340,7 @@ const createHandlers = (targetType) => {
       if (existing) {
         existing.status = 'confirmed';
         if (selectedSessionIds) existing.selectedSessionIds = selectedSessionIds;
+        if (phone) existing.phone = phone;
         await existing.save();
       } else {
         await Registration.create({
@@ -341,6 +350,7 @@ const createHandlers = (targetType) => {
           targetId,
           status: 'confirmed',
           ...(selectedSessionIds ? { selectedSessionIds } : {}),
+          ...(phone ? { phone } : {}),
         });
       }
       await Notification.create({
@@ -596,6 +606,7 @@ const createHandlers = (targetType) => {
         displayName: profile?.displayName || '',
         profileImage: profile?.profileImage || null,
         status: r.status,
+        phone: r.phone || null,
         selectedSessionIds: (r.selectedSessionIds || []).map((id) => id.toString()),
         hasPaid: r.hasPaid,
         paymentProofUrl: r.paymentProofUrl || null,

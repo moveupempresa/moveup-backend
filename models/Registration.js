@@ -21,6 +21,10 @@ const registrationSchema = new mongoose.Schema(
       required: true,
     },
     status: { type: String, enum: STATUSES, default: 'confirmed', required: true },
+    // Collected at signup time when the event's organizer has turned on
+    // Event.requiresPhoneNumber - kept per-registration rather than only on
+    // the user's account, since it's specific to how to reach them for it.
+    phone: { type: String, default: null, trim: true },
     selectedSessionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Session' }],
     hasPaid: { type: Boolean, default: false },
     // Screenshot the student uploads as proof of a Bizum payment. Uploading
