@@ -975,25 +975,21 @@ const setPackPaymentStatus = async (req, res) => {
 
   const pack = await Pack.findOne({ _id: packId, eventId });
   if (!pack) return res.status(404).json({ message: 'Pack no encontrado' });
-  if (!['offline', 'bizum'].includes(pack.paymentType)) {
-    return res.status(400).json({
-      message: 'El estado de pago de este pack solo se puede marcar manualmente si el pago es en efectivo o Bizum',
-    });
-  }
 
   const registration = await Registration.findOne({ userId, targetType: 'pack', targetId: packId });
   if (!registration) return res.status(404).json({ message: 'Inscripción no encontrada' });
 
   registration.hasPaid = Boolean(req.body?.hasPaid);
 
-  // Normally a Bizum registration is already confirmed by the time this is
-  // called (uploadPaymentProof confirms it directly), but this is also a
-  // manual fallback for the organizer - e.g. if the student paid without
-  // managing to upload a screenshot - so it still needs to be able to
-  // confirm an awaiting_payment registration itself. Efectivo is already
-  // confirmed by this point either way, so this never applies to it.
+  // A self-pay registration (online/bizum/bank_transfer) is normally already
+  // confirmed by the time this is called (uploadPaymentProof confirms it
+  // directly), but this is also a manual fallback for the organizer - e.g.
+  // if the student paid without managing to upload a screenshot - so it
+  // still needs to be able to confirm an awaiting_payment registration
+  // itself. Efectivo is already confirmed by this point either way, so this
+  // never applies to it.
   const nowConfirmed =
-    pack.paymentType === 'bizum' &&
+    SELF_PAY_TYPES.includes(pack.paymentType) &&
     registration.hasPaid &&
     registration.status === 'awaiting_payment';
   // This registration already occupies its spot as awaiting_payment, so
