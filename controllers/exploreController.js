@@ -5,7 +5,7 @@ const User = require('../models/User');
 const Follow = require('../models/Follow');
 const SavedEvent = require('../models/SavedEvent');
 const Registration = require('../models/Registration');
-const { attachSessionsAndPacks } = require('./eventController');
+const { attachSessionsAndPacks, isEventFinished } = require('./eventController');
 const { haversineKm } = require('../utils/geo');
 
 const NEAR_RADIUS_KM = 200;
@@ -49,10 +49,11 @@ const getExploreSections = async (req, res) => {
   ]);
 
   const eventIds = baseEvents.map((e) => e._id);
-  const [enrichedEvents, confirmedRegs] = await Promise.all([
+  const [enrichedEventsAll, confirmedRegs] = await Promise.all([
     attachSessionsAndPacks(baseEvents, viewerId),
     Registration.find({ eventId: { $in: eventIds }, status: 'confirmed' }),
   ]);
+  const enrichedEvents = enrichedEventsAll.filter((e) => !isEventFinished(e));
 
   const distinctUsersByEvent = {};
   for (const reg of confirmedRegs) {

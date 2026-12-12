@@ -318,6 +318,15 @@ const deleteEvent = async (req, res) => {
   return res.status(200).json({ message: 'Evento eliminado' });
 };
 
+// Finished once every session has already ended. An event with no sessions
+// attached is never considered finished (mirrors Event.isPast on the client).
+const isEventFinished = (event) => {
+  const sessions = event.sessions || [];
+  if (sessions.length === 0) return false;
+  const now = Date.now();
+  return sessions.every((s) => new Date(s.endDatetime).getTime() < now);
+};
+
 const attachSessionsAndPacks = async (events, viewerId) => {
   const eventIds = events.map((e) => e._id);
   const ownerIds = [...new Set(events.map((e) => e.ownerUserId.toString()))];
@@ -511,6 +520,7 @@ const getPublicEvents = async (req, res) => {
 
   const events = await Event.find(filter).sort({ createdAt: -1 });
   let result = await attachSessionsAndPacks(events, req.userId);
+  result = result.filter((e) => !isEventFinished(e));
 
   if (dateFrom || dateTo) {
     const fromDate = dateFrom ? new Date(dateFrom) : null;
@@ -568,4 +578,5 @@ module.exports = {
   saveEvent,
   unsaveEvent,
   attachSessionsAndPacks,
+  isEventFinished,
 };
