@@ -41,6 +41,7 @@ const {
   rejectPackRequest,
   setPackPaymentStatus,
   uploadPaymentProof,
+  rejectPaymentProof,
 } = require('../controllers/registrationController');
 const requireAuth = require('../middleware/requireAuth');
 const handleCoverUpload = require('../middleware/uploadCover');
@@ -90,6 +91,11 @@ router.delete('/:eventId/packs/:packId/registrations/:userId', userRateLimit, re
 router.post('/:eventId/packs/:packId/requests/:userId/approve', userRateLimit, approvePackRequest);
 router.post('/:eventId/packs/:packId/requests/:userId/reject', userRateLimit, rejectPackRequest);
 router.post('/:eventId/packs/:packId/registrations/:userId/payment', userRateLimit, setPackPaymentStatus);
+router.post(
+  '/:eventId/packs/:packId/registrations/:userId/reject-payment',
+  userRateLimit,
+  rejectPaymentProof
+);
 router.post(
   '/:eventId/packs/:packId/payment-proof',
   userRateLimit,

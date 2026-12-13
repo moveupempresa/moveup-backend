@@ -19,6 +19,7 @@ const NOTIFICATION_TYPES = [
   'payment_required',
   'registrant_cancelled',
   'self_cancel_confirmed',
+  'payment_rejected',
   'capacity_full',
   'spot_freed',
   'event_cancelled',

@@ -1150,6 +1150,52 @@ const uploadPaymentProof = async (req, res) => {
   return res.status(200).json({ registration: registration.toJSON() });
 };
 
+// The organizer decides an uploaded payment proof was wrong/fraudulent -
+// reverts the registration to awaiting_payment so the student must upload a
+// valid one, reusing the normal payment-hold expiry (paymentHoldJob) as the
+// backstop if they never do. Only applies to self-pay packs with a proof
+// already on file - a plain 'no has pagado' correction goes through
+// setPackPaymentStatus instead.
+const rejectPaymentProof = async (req, res) => {
+  const { eventId, packId, userId } = req.params;
+
+  const event = await Event.findById(eventId);
+  if (!event) return res.status(404).json({ message: 'Evento no encontrado' });
+  if (event.ownerUserId.toString() !== req.userId) {
+    return res.status(403).json({ message: 'No autorizado' });
+  }
+
+  const pack = await Pack.findOne({ _id: packId, eventId });
+  if (!pack) return res.status(404).json({ message: 'Pack no encontrado' });
+
+  const registration = await Registration.findOne({ userId, targetType: 'pack', targetId: packId });
+  if (!registration) return res.status(404).json({ message: 'Inscripción no encontrada' });
+  if (!registration.paymentProofUrl) {
+    return res.status(400).json({ message: 'Esta inscripción no tiene ningún comprobante que rechazar' });
+  }
+
+  deleteUploadedFile(registration.paymentProofUrl);
+  registration.paymentProofUrl = null;
+  registration.hasPaid = false;
+  registration.status = 'awaiting_payment';
+  registration.awaitingPaymentSince = new Date();
+  await registration.save();
+
+  const packLabel = TARGET_CONFIG.pack.label(pack);
+  const holdMs = registration.isWaitlistOffer ? WAITLIST_PAYMENT_HOLD_MS : DIRECT_PAYMENT_HOLD_MS;
+  const holdLabel = holdMs >= 60 * 60 * 1000 ? `${Math.round(holdMs / (60 * 60 * 1000))} horas` : `${Math.round(holdMs / (60 * 1000))} minutos`;
+  await Notification.create({
+    userId,
+    type: 'payment_rejected',
+    message: `Tu comprobante de pago de ${packLabel} fue rechazado por el organizador. Sube uno válido en los próximos ${holdLabel} o perderás tu plaza.`,
+    relatedEventId: eventId,
+    relatedTargetType: 'pack',
+    relatedTargetId: packId,
+  });
+
+  return res.status(200).json({ registration: registration.toJSON() });
+};
+
 const markSessionAttendance = async (req, res) => {
   const { eventId, sessionId, userId } = req.params;
   const attended = Boolean(req.body?.attended);
@@ -1404,6 +1450,7 @@ module.exports = {
   rejectPackRequest,
   setPackPaymentStatus,
   uploadPaymentProof,
+  rejectPaymentProof,
   notifyRegistrantsOfUpdate,
   announceToRegistrants,
   getMyReservations,

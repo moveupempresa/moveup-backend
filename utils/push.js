@@ -21,6 +21,7 @@ const PUSH_ENABLED_TYPES = new Set([
   'payment_required',
   'registrant_cancelled',
   'self_cancel_confirmed',
+  'payment_rejected',
   'capacity_full',
   'spot_freed',
   'event_cancelled',
