@@ -12,6 +12,7 @@ const Registration = require('../models/Registration');
 const CancelledReservation = require('../models/CancelledReservation');
 const { deleteUploadedFile } = require('../utils/fileUtils');
 const { geocodeLocation } = require('../utils/geocode');
+const { DIRECT_PAYMENT_HOLD_MS, WAITLIST_PAYMENT_HOLD_MS } = require('../utils/paymentHoldConfig');
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -355,6 +356,7 @@ const attachSessionsAndPacks = async (events, viewerId) => {
   const viewerStatusByTarget = {};
   const viewerSelectedSessionsByTarget = {};
   const viewerHasPaidByTarget = {};
+  const viewerPaymentDeadlineByTarget = {};
   for (const reg of registrations) {
     const key = reg.targetId.toString();
     // Only packs ever reach 'pending' (manual-approval sessions don't
@@ -391,6 +393,10 @@ const attachSessionsAndPacks = async (events, viewerId) => {
       viewerStatusByTarget[key] = reg.status;
       viewerSelectedSessionsByTarget[key] = (reg.selectedSessionIds || []).map((id) => id.toString());
       viewerHasPaidByTarget[key] = reg.hasPaid;
+      if (reg.status === 'awaiting_payment' && reg.awaitingPaymentSince) {
+        const holdMs = reg.isWaitlistOffer ? WAITLIST_PAYMENT_HOLD_MS : DIRECT_PAYMENT_HOLD_MS;
+        viewerPaymentDeadlineByTarget[key] = new Date(reg.awaitingPaymentSince.getTime() + holdMs);
+      }
     }
   }
 
@@ -403,6 +409,7 @@ const attachSessionsAndPacks = async (events, viewerId) => {
     json.isAwaitingPayment = viewerStatusByTarget[json.id] === 'awaiting_payment';
     json.mySelectedSessionIds = viewerSelectedSessionsByTarget[json.id] || [];
     json.myHasPaid = viewerHasPaidByTarget[json.id] || false;
+    json.myPaymentDeadline = viewerPaymentDeadlineByTarget[json.id] || null;
     return json;
   };
 

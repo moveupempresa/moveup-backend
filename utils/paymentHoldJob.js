@@ -1,21 +1,35 @@
 const Registration = require('../models/Registration');
 const Pack = require('../models/Pack');
 const Notification = require('../models/Notification');
-const { promoteWaitlistForSession, relevantSessionIdsForPackRegistration } = require('../controllers/registrationController');
+const {
+  promoteWaitlistForSession,
+  relevantSessionIdsForPackRegistration,
+} = require('../controllers/registrationController');
+const { DIRECT_PAYMENT_HOLD_MS, WAITLIST_PAYMENT_HOLD_MS } = require('./paymentHoldConfig');
 
 const CHECK_INTERVAL_MS = 60 * 1000;
-const HOLD_DURATION_MS = 15 * 60 * 1000;
 
 // Self-pay packs (see SELF_PAY_TYPES in registrationController) sit at
 // 'awaiting_payment' until the student uploads a payment screenshot. That
 // hold isn't meant to last forever - the app tells the student they have 15
-// minutes (see PaymentScreen's countdown banner), so this releases any
-// registration that's still unpaid once that window has passed.
+// minutes (see PaymentScreen's countdown banner) for a direct signup, or 2
+// hours if the spot was offered from the waitlist (isWaitlistOffer) - so
+// this releases any registration that's still unpaid once its own window
+// has passed.
 const runPaymentHoldExpiry = async () => {
-  const cutoff = new Date(Date.now() - HOLD_DURATION_MS);
+  const now = Date.now();
   const expired = await Registration.find({
     status: 'awaiting_payment',
-    awaitingPaymentSince: { $ne: null, $lte: cutoff },
+    $or: [
+      {
+        isWaitlistOffer: true,
+        awaitingPaymentSince: { $ne: null, $lte: new Date(now - WAITLIST_PAYMENT_HOLD_MS) },
+      },
+      {
+        isWaitlistOffer: { $ne: true },
+        awaitingPaymentSince: { $ne: null, $lte: new Date(now - DIRECT_PAYMENT_HOLD_MS) },
+      },
+    ],
   });
   if (expired.length === 0) return;
 

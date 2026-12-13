@@ -9,6 +9,7 @@ const SavedEvent = require('../models/SavedEvent');
 const CancelledReservation = require('../models/CancelledReservation');
 const { attachSessionsAndPacks } = require('./eventController');
 const { deleteUploadedFile } = require('../utils/fileUtils');
+const { DIRECT_PAYMENT_HOLD_MS, WAITLIST_PAYMENT_HOLD_MS } = require('../utils/paymentHoldConfig');
 
 // online/bizum/bank_transfer are "pago por la app": the spot sits at
 // awaiting_payment until the payer uploads a screenshot as proof (see
@@ -159,6 +160,10 @@ const relevantSessionIdsForPackRegistration = (pack, registration) =>
 const promoteWaitlistForSession = async (eventId, sessionId) => {
   const session = await Session.findById(sessionId);
   if (!session || session.isUnlimitedCapacity || session.capacity == null) return;
+  // A spot only gets handed to the next person in line if the session
+  // hasn't started yet - no point offering (or auto-confirming) a seat in
+  // something already underway.
+  if (session.startDatetime <= new Date()) return;
 
   const packs = await Pack.find({ eventId, sessionIds: sessionId });
   if (packs.length === 0) return;
@@ -191,6 +196,10 @@ const promoteWaitlistForSession = async (eventId, sessionId) => {
     const requiresApproval = pack.approvalMode === 'manual';
     const requiresPayment = SELF_PAY_TYPES.includes(pack.paymentType);
     registration.status = requiresApproval ? 'pending' : requiresPayment ? 'awaiting_payment' : 'confirmed';
+    // Marks the hold as coming from the waitlist rather than a direct ask -
+    // kept even through a later approval (see approvePackRequest) so the
+    // payment window that follows still gets the longer waitlist duration.
+    registration.isWaitlistOffer = true;
     if (requiresPayment) registration.awaitingPaymentSince = new Date();
     await registration.save();
 
@@ -218,7 +227,7 @@ const promoteWaitlistForSession = async (eventId, sessionId) => {
       await Notification.create({
         userId: registration.userId,
         type: 'payment_required',
-        message: `Se liberó un cupo en ${packLabel}. Completa el pago para reservar tu plaza.`,
+        message: `Se liberó un cupo en ${packLabel}. Tienes 2 horas para completar el pago y reservar tu plaza.`,
         relatedEventId: eventId,
         relatedTargetType: 'pack',
         relatedTargetId: pack._id,
@@ -372,6 +381,7 @@ const createHandlers = (targetType) => {
 
       if (existing) {
         existing.status = 'pending';
+        existing.isWaitlistOffer = false;
         if (selectedSessionIds) existing.selectedSessionIds = selectedSessionIds;
         if (phone) existing.phone = phone;
         await existing.save();
@@ -422,6 +432,7 @@ const createHandlers = (targetType) => {
       if (existing) {
         existing.status = 'awaiting_payment';
         existing.awaitingPaymentSince = new Date();
+        existing.isWaitlistOffer = false;
         if (selectedSessionIds) existing.selectedSessionIds = selectedSessionIds;
         if (phone) existing.phone = phone;
         await existing.save();
@@ -533,6 +544,9 @@ const createHandlers = (targetType) => {
   const freeUpSpot = async (target, ownerUserId, registration) => {
     if (targetType === 'session') {
       if (isUnlimited(target)) return;
+      // Same rule as promoteWaitlistForSession: a freed spot only gets
+      // passed on while the session hasn't started yet.
+      if (target.startDatetime <= new Date()) return;
       const confirmedCount = await countConfirmed(targetType, target._id);
       if (confirmedCount >= target.capacity) return;
 
@@ -904,6 +918,9 @@ const approvePackRequest = async (req, res) => {
 
   const requiresPayment = SELF_PAY_TYPES.includes(pack.paymentType);
   registration.status = requiresPayment ? 'awaiting_payment' : 'confirmed';
+  // isWaitlistOffer isn't touched here - keep whatever origin it already had
+  // (this request may itself have come from a waitlist promotion) so the
+  // payment hold that starts now still gets the right duration for it.
   if (requiresPayment) registration.awaitingPaymentSince = new Date();
   await registration.save();
 

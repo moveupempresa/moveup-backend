@@ -26,9 +26,16 @@ const registrationSchema = new mongoose.Schema(
     // the user's account, since it's specific to how to reach them for it.
     phone: { type: String, default: null, trim: true },
     // When this registration last entered 'awaiting_payment' - paymentHoldJob
-    // deletes the hold if it's still unpaid 15 minutes after this. Cleared
-    // once the registration moves away from 'awaiting_payment'.
+    // deletes the hold if it's still unpaid once the window for it (see
+    // isWaitlistOffer below) has passed. Cleared once the registration moves
+    // away from 'awaiting_payment'.
     awaitingPaymentSince: { type: Date, default: null },
+    // True when this 'awaiting_payment'/'pending' hold was handed out by
+    // promoteWaitlistForSession (a spot that freed up while this user was
+    // waitlisted), as opposed to a direct signup. Waitlisted users get a
+    // longer window to notice the notification and act (2h vs 15min) - see
+    // WAITLIST_PAYMENT_HOLD_MS in registrationController.
+    isWaitlistOffer: { type: Boolean, default: false },
     selectedSessionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Session' }],
     hasPaid: { type: Boolean, default: false },
     // Screenshot the student uploads as proof of a Bizum payment. Uploading
