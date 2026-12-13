@@ -1,5 +1,6 @@
 const { getFirebaseApp } = require('../config/firebase');
 const DeviceToken = require('../models/DeviceToken');
+const User = require('../models/User');
 
 // Notification types that should also trigger a push, not just the in-app
 // notification list - see the client's "notificaciones push" review item.
@@ -38,9 +39,25 @@ const PUSH_ENABLED_TYPES = new Set([
   'payment_hold_expired',
 ]);
 
-async function sendPushToUser(userId, { title, body, data } = {}) {
+// Subset of PUSH_ENABLED_TYPES gated by the "Recordatorios automáticos"
+// switch in Ajustes (see User.remindersEnabled) - everything else in
+// PUSH_ENABLED_TYPES always pushes as long as the user has a device token.
+const REMINDER_TYPES = new Set([
+  'event_reminder_organizer_day',
+  'event_reminder_organizer_hours',
+  'event_reminder_student',
+  'event_reminder_student_hours',
+  'saved_event_reminder',
+]);
+
+async function sendPushToUser(userId, { title, body, data, type } = {}) {
   const firebaseApp = getFirebaseApp();
   if (!firebaseApp) return;
+
+  if (REMINDER_TYPES.has(type)) {
+    const user = await User.findById(userId).select('remindersEnabled').lean();
+    if (user && user.remindersEnabled === false) return;
+  }
 
   const devices = await DeviceToken.find({ userId }).lean();
   if (devices.length === 0) return;

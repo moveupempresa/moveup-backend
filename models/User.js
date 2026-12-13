@@ -38,6 +38,13 @@ const userSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
+    // Controls the "Recordatorios automáticos" switch in Ajustes - only
+    // gates push for reminder-type notifications (see REMINDER_TYPES in
+    // utils/push.js), the in-app campanita entry is unaffected.
+    remindersEnabled: {
+      type: Boolean,
+      default: true,
+    },
     billingAccountHolder: {
       type: String,
       select: false,

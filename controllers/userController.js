@@ -121,6 +121,22 @@ const changePhone = async (req, res) => {
   return res.status(200).json({ user: user.toJSON() });
 };
 
+const changeNotificationPreferences = async (req, res) => {
+  const { remindersEnabled } = req.body;
+
+  if (typeof remindersEnabled !== 'boolean') {
+    return res.status(400).json({ message: 'remindersEnabled debe ser un booleano' });
+  }
+
+  const user = await User.findByIdAndUpdate(
+    req.userId,
+    { remindersEnabled },
+    { new: true, returnDocument: 'after', runValidators: true }
+  );
+  if (!user) return res.status(404).json({ message: 'Usuario no encontrado' });
+  return res.status(200).json({ user: user.toJSON() });
+};
+
 const requestEmailChange = async (req, res) => {
   const { newEmail } = req.body;
 
@@ -221,6 +237,7 @@ module.exports = {
   searchProfiles,
   changeUsername,
   changePhone,
+  changeNotificationPreferences,
   requestEmailChange,
   confirmEmailChange,
   deleteAccount,

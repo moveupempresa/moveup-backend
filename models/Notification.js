@@ -96,6 +96,7 @@ notificationSchema.post('save', function (doc) {
   sendPushToUser(doc.userId, {
     title: 'Atryum',
     body: doc.message,
+    type: doc.type,
     data: {
       notificationType: doc.type,
       relatedEventId: doc.relatedEventId,
@@ -115,6 +116,7 @@ notificationSchema.statics.createMany = async function (docs) {
     sendPushToUser(doc.userId, {
       title: 'Atryum',
       body: doc.message,
+      type: doc.type,
       data: {
         notificationType: doc.type,
         relatedEventId: doc.relatedEventId,

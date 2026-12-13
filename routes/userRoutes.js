@@ -7,6 +7,7 @@ const {
   searchProfiles,
   changeUsername,
   changePhone,
+  changeNotificationPreferences,
   requestEmailChange,
   confirmEmailChange,
   deleteAccount,
@@ -99,6 +100,7 @@ router.put('/me/calendar-notes/:date', setCalendarNote);
 router.delete('/me/calendar-notes/:date', deleteCalendarNote);
 router.patch('/me/username', userRateLimit, changeUsername);
 router.patch('/me/phone', userRateLimit, changePhone);
+router.patch('/me/notification-preferences', userRateLimit, changeNotificationPreferences);
 router.post('/me/request-email-change', passwordResetRateLimit, requestEmailChange);
 router.post('/me/confirm-email-change', passwordResetRateLimit, confirmEmailChange);
 router.delete('/me', userRateLimit, deleteAccount);
