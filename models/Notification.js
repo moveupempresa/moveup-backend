@@ -10,6 +10,7 @@ const NOTIFICATION_TYPES = [
   'spot_available',
   'target_updated',
   'new_registration',
+  'waitlist_joined',
   'signup_request',
   'signup_approved',
   'signup_rejected',
@@ -103,6 +104,27 @@ notificationSchema.post('save', function (doc) {
     },
   }).catch((err) => console.error('Push notification failed:', err));
 });
+
+// insertMany skips document middleware (including the 'save' hook above), so
+// any call site notifying multiple recipients at once must go through this
+// instead of Notification.insertMany directly, or their push never fires.
+notificationSchema.statics.createMany = async function (docs) {
+  const created = await this.insertMany(docs);
+  created.forEach((doc) => {
+    if (!PUSH_ENABLED_TYPES.has(doc.type)) return;
+    sendPushToUser(doc.userId, {
+      title: 'Atryum',
+      body: doc.message,
+      data: {
+        notificationType: doc.type,
+        relatedEventId: doc.relatedEventId,
+        relatedTargetType: doc.relatedTargetType,
+        relatedTargetId: doc.relatedTargetId,
+      },
+    }).catch((err) => console.error('Push notification failed:', err));
+  });
+  return created;
+};
 
 const Notification = mongoose.model('Notification', notificationSchema);
 

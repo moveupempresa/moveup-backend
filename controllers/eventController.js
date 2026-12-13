@@ -27,7 +27,7 @@ const notifyFavoritesOfNewEvent = async (event) => {
   ]);
   if (!owner || favorites.length === 0) return;
 
-  await Notification.insertMany(
+  await Notification.createMany(
     favorites.map((favorite) => ({
       userId: favorite.userId,
       type: 'followed_user_new_event',
@@ -45,7 +45,7 @@ const notifyFavoritesOfNewEvent = async (event) => {
 const notifyEventCancelled = async (event, userIds, { linkEvent = false } = {}) => {
   if (userIds.length === 0) return;
   const owner = await User.findById(event.ownerUserId);
-  await Notification.insertMany(
+  await Notification.createMany(
     userIds.map((userId) => ({
       userId,
       type: 'event_cancelled',

@@ -33,7 +33,7 @@ const notifySavedEventWatchers = async (eventId, type, message, excludeUserIds =
   const recipients = saves.filter((s) => !excluded.has(s.userId.toString()));
   if (recipients.length === 0) return;
 
-  await Notification.insertMany(
+  await Notification.createMany(
     recipients.map((s) => ({
       userId: s.userId,
       type,
@@ -743,6 +743,18 @@ const createHandlers = (targetType) => {
           message: `Te avisaremos si hay un cupo disponible en ${label(target)}`,
           relatedEventId: target.eventId,
         });
+        if (event.ownerUserId.toString() !== req.userId) {
+          const requester = await User.findById(req.userId);
+          await Notification.create({
+            userId: event.ownerUserId,
+            type: 'waitlist_joined',
+            message: `${requester.username} se ha unido a la lista de espera de ${label(target)}`,
+            relatedUserId: req.userId,
+            relatedEventId: target.eventId,
+            relatedTargetType: targetType,
+            relatedTargetId: target._id,
+          });
+        }
       }
       return res.status(200).json({ status: 'waitlisted', confirmedCount });
     }
@@ -774,6 +786,18 @@ const createHandlers = (targetType) => {
         message: `Te avisaremos si hay un cupo disponible en ${label(target)}`,
         relatedEventId: target.eventId,
       });
+      if (event.ownerUserId.toString() !== req.userId) {
+        const requester = await User.findById(req.userId);
+        await Notification.create({
+          userId: event.ownerUserId,
+          type: 'waitlist_joined',
+          message: `${requester.username} se ha unido a la lista de espera de ${label(target)}`,
+          relatedUserId: req.userId,
+          relatedEventId: target.eventId,
+          relatedTargetType: targetType,
+          relatedTargetId: target._id,
+        });
+      }
     }
 
     return res.status(200).json({ status: 'waitlisted', confirmedCount });
@@ -1195,7 +1219,7 @@ const notifyRegistrantsOfUpdate = async (
   }
   if (notices.length === 0) return;
 
-  await Notification.insertMany(
+  await Notification.createMany(
     registrations.flatMap((r) =>
       notices.map((notice) => ({
         userId: r.userId,
@@ -1215,7 +1239,7 @@ const announceToRegistrants = async (targetType, targetId, eventId, targetName, 
   });
   if (registrations.length === 0) return;
 
-  await Notification.insertMany(
+  await Notification.createMany(
     registrations.map((r) => ({
       userId: r.userId,
       type: 'organizer_announcement',

@@ -12,7 +12,6 @@ const PUSH_ENABLED_TYPES = new Set([
   'waitlisted',
   'spot_available',
   'target_updated',
-  'new_registration',
   'signup_request',
   'signup_approved',
   'signup_rejected',

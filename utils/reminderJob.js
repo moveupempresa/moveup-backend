@@ -54,7 +54,7 @@ const runReminderCheck = async () => {
         status: 'confirmed',
       });
       if (registrants.length > 0) {
-        await Notification.insertMany(
+        await Notification.createMany(
           registrants.map((r) => ({
             userId: r.userId,
             type: 'event_reminder_student',
@@ -81,7 +81,7 @@ const runReminderCheck = async () => {
         status: 'confirmed',
       });
       if (registrants.length > 0) {
-        await Notification.insertMany(
+        await Notification.createMany(
           registrants.map((r) => ({
             userId: r.userId,
             type: 'event_reminder_student_hours',
