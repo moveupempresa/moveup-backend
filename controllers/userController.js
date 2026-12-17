@@ -95,10 +95,17 @@ const changeUsername = async (req, res) => {
       message: 'El nombre de usuario debe tener 3-30 caracteres (letras, números, "_", "." o "-")',
     });
   }
+  const trimmedUsername = username.trim();
+
+  const existing = await User.findOne({ username: trimmedUsername, _id: { $ne: req.userId } })
+    .collation({ locale: 'en', strength: 2 });
+  if (existing) {
+    return res.status(409).json({ message: 'El nombre de usuario ya está en uso' });
+  }
 
   const user = await User.findByIdAndUpdate(
     req.userId,
-    { username: username.trim() },
+    { username: trimmedUsername },
     { new: true, returnDocument: 'after', runValidators: true }
   );
   if (!user) return res.status(404).json({ message: 'Usuario no encontrado' });

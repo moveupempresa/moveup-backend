@@ -20,6 +20,12 @@ const signup = async (req, res) => {
     return res.status(409).json({ message: 'Email is already registered' });
   }
 
+  const existingUsername = await User.findOne({ username })
+    .collation({ locale: 'en', strength: 2 });
+  if (existingUsername) {
+    return res.status(409).json({ message: 'El nombre de usuario ya está en uso' });
+  }
+
   const hashedPassword = await bcrypt.hash(password, 10);
   const user = await User.create({ email, username, password: hashedPassword });
   const profile = await Profile.create({ userId: user._id });

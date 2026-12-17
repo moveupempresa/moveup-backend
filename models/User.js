@@ -99,6 +99,10 @@ const userSchema = new mongoose.Schema(
   }
 );
 
+// Case-insensitive uniqueness (so "Juan" and "juan" collide) without forcing
+// the stored/displayed casing to lowercase, unlike email.
+userSchema.index({ username: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+
 const User = mongoose.model('User', userSchema);
 
 module.exports = User;
