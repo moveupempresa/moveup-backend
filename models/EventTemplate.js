@@ -10,6 +10,12 @@ const sessionTemplateSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     isUnlimitedCapacity: { type: Boolean, default: false },
     capacity: { type: Number, default: null },
+    // Set only when this session came from "Horario recurrente" - lets
+    // re-using the template pre-fill that weekly rule instead of asking the
+    // organizer to re-date every generated session one by one.
+    weekday: { type: Number, min: 1, max: 7, default: null },
+    startTimeMinutes: { type: Number, min: 0, max: 1439, default: null },
+    endTimeMinutes: { type: Number, min: 0, max: 1439, default: null },
   },
   { _id: true }
 );
