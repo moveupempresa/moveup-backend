@@ -21,6 +21,13 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    // Picked at signup ("¿Qué estilos de danza te interesan?") and
+    // editable anytime from Ajustes - purely for personalization, not
+    // validated against any fixed list.
+    favoriteStyles: {
+      type: [String],
+      default: [],
+    },
     password: {
       type: String,
       required: true,

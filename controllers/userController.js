@@ -128,6 +128,27 @@ const changePhone = async (req, res) => {
   return res.status(200).json({ user: user.toJSON() });
 };
 
+const changeFavoriteStyles = async (req, res) => {
+  const { favoriteStyles } = req.body;
+
+  if (
+    !Array.isArray(favoriteStyles) ||
+    favoriteStyles.some((s) => typeof s !== 'string' || !s.trim())
+  ) {
+    return res.status(400).json({ message: 'favoriteStyles debe ser una lista de texto' });
+  }
+
+  const deduped = [...new Set(favoriteStyles.map((s) => s.trim()))];
+
+  const user = await User.findByIdAndUpdate(
+    req.userId,
+    { favoriteStyles: deduped },
+    { new: true, returnDocument: 'after', runValidators: true }
+  );
+  if (!user) return res.status(404).json({ message: 'Usuario no encontrado' });
+  return res.status(200).json({ user: user.toJSON() });
+};
+
 const changeNotificationPreferences = async (req, res) => {
   const { remindersEnabled } = req.body;
 
@@ -244,6 +265,7 @@ module.exports = {
   searchProfiles,
   changeUsername,
   changePhone,
+  changeFavoriteStyles,
   changeNotificationPreferences,
   requestEmailChange,
   confirmEmailChange,
