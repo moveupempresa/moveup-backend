@@ -39,7 +39,8 @@ const nextSessionTime = (event) => {
 const getExploreSections = async (req, res) => {
   const viewerId = req.userId;
 
-  const [viewerProfile, savedEvents, myRegistrations, baseEvents] = await Promise.all([
+  const [viewer, viewerProfile, savedEvents, myRegistrations, baseEvents] = await Promise.all([
+    User.findById(viewerId),
     Profile.findOne({ userId: viewerId }),
     SavedEvent.find({ userId: viewerId }),
     Registration.find({ userId: viewerId, status: 'confirmed' }),
@@ -56,9 +57,11 @@ const getExploreSections = async (req, res) => {
   const enrichedEvents = enrichedEventsAll.filter((e) => !isEventFinished(e));
 
   const distinctUsersByEvent = {};
+  const confirmedCountByEvent = {};
   for (const reg of confirmedRegs) {
     const key = reg.eventId.toString();
     (distinctUsersByEvent[key] ??= new Set()).add(reg.userId.toString());
+    confirmedCountByEvent[key] = (confirmedCountByEvent[key] || 0) + 1;
   }
 
   const affinityEventIds = [
@@ -78,6 +81,10 @@ const getExploreSections = async (req, res) => {
     .sort((a, b) => b[1] - a[1])
     .slice(0, TOP_STYLE_COUNT)
     .map(([style]) => style);
+  // "Para ti" counts both inferred interest (styles of saved/booked events)
+  // and the styles the viewer explicitly picked as favorites at signup/in
+  // Ajustes - either one makes an event relevant.
+  const interestStyles = new Set([...topStyles, ...(viewer?.favoriteStyles || [])]);
 
   const viewerLocation = viewerProfile?.location || null;
 
@@ -103,9 +110,10 @@ const getExploreSections = async (req, res) => {
       event,
       ratio: maxCapacityRatio(event),
       distinct: distinctUsersByEvent[event.id]?.size || 0,
+      confirmedCount: confirmedCountByEvent[event.id] || 0,
     }))
     .filter((x) => x.ratio >= POPULAR_CAPACITY_RATIO || x.distinct >= POPULAR_DISTINCT_USERS)
-    .sort((a, b) => b.ratio - a.ratio || b.distinct - a.distinct)
+    .sort((a, b) => b.confirmedCount - a.confirmedCount || b.ratio - a.ratio)
     .slice(0, SECTION_LIMIT)
     .map((x) => x.event);
 
@@ -113,7 +121,7 @@ const getExploreSections = async (req, res) => {
     .map((event) => {
       const nearMatch = distanceKm(viewerLocation, event) !== null &&
         distanceKm(viewerLocation, event) <= NEAR_RADIUS_KM;
-      const styleMatch = topStyles.length > 0 && event.style.some((s) => topStyles.includes(s));
+      const styleMatch = event.style.some((s) => interestStyles.has(s));
       return { event, score: (nearMatch ? 1 : 0) + (styleMatch ? 1 : 0) };
     })
     .filter((x) => x.score > 0)

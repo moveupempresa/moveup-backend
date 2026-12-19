@@ -503,8 +503,24 @@ const getPublicEvents = async (req, res) => {
     filter._id = { $in: saved.map((s) => s.eventId) };
   }
   if (title) filter.title = { $regex: escapeRegex(title), $options: 'i' };
-  if (city) filter.city = { $regex: escapeRegex(city), $options: 'i' };
-  if (eventType) filter.eventType = eventType;
+  if (city) {
+    // Comma-separated, not whitespace-split like style/eventType - city
+    // names can be multiple words (e.g. "Palma de Mallorca").
+    const cities = city
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (cities.length > 0) {
+      filter.city = { $in: cities.map((c) => new RegExp(escapeRegex(c), 'i')) };
+    }
+  }
+  if (eventType) {
+    const eventTypes = eventType
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (eventTypes.length > 0) filter.eventType = { $in: eventTypes };
+  }
   if (style) {
     const styleTokens = style
       .split(/[,#\s]+/)
