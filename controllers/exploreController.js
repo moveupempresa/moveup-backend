@@ -96,36 +96,32 @@ const getExploreSections = async (req, res) => {
     .map((x) => x.event);
 
   const now = Date.now();
-  const newest = enrichedEvents
-    .filter((event) => now - new Date(event.publishedAt || event.createdAt).getTime() <= NEW_WINDOW_MS)
-    .sort(
-      (a, b) =>
-        new Date(b.publishedAt || b.createdAt).getTime() -
-        new Date(a.publishedAt || a.createdAt).getTime()
-    )
-    .slice(0, SECTION_LIMIT);
-
-  const popular = enrichedEvents
-    .map((event) => ({
-      event,
-      ratio: maxCapacityRatio(event),
-      distinct: distinctUsersByEvent[event.id]?.size || 0,
-      confirmedCount: confirmedCountByEvent[event.id] || 0,
-    }))
-    .filter((x) => x.ratio >= POPULAR_CAPACITY_RATIO || x.distinct >= POPULAR_DISTINCT_USERS)
-    .sort((a, b) => b.confirmedCount - a.confirmedCount || b.ratio - a.ratio)
-    .slice(0, SECTION_LIMIT)
-    .map((x) => x.event);
+  // "Lo más nuevo" and "Eventos populares" used to be their own sections;
+  // now they're just two more signals folded into "Para ti"'s score, so a
+  // brand-new or clearly popular event can still surface there even without
+  // a location/style match.
+  const isNew = (event) =>
+    now - new Date(event.publishedAt || event.createdAt).getTime() <= NEW_WINDOW_MS;
+  const isPopular = (event) => {
+    const ratio = maxCapacityRatio(event);
+    const distinct = distinctUsersByEvent[event.id]?.size || 0;
+    return ratio >= POPULAR_CAPACITY_RATIO || distinct >= POPULAR_DISTINCT_USERS;
+  };
 
   const forYou = enrichedEvents
     .map((event) => {
       const nearMatch = distanceKm(viewerLocation, event) !== null &&
         distanceKm(viewerLocation, event) <= NEAR_RADIUS_KM;
       const styleMatch = event.style.some((s) => interestStyles.has(s));
-      return { event, score: (nearMatch ? 1 : 0) + (styleMatch ? 1 : 0) };
+      const score =
+        (nearMatch ? 1 : 0) +
+        (styleMatch ? 1 : 0) +
+        (isNew(event) ? 1 : 0) +
+        (isPopular(event) ? 1 : 0);
+      return { event, score, confirmedCount: confirmedCountByEvent[event.id] || 0 };
     })
     .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score || b.confirmedCount - a.confirmedCount)
     .slice(0, SECTION_LIMIT)
     .map((x) => x.event);
 
@@ -138,8 +134,6 @@ const getExploreSections = async (req, res) => {
 
   return res.json({
     nearYou,
-    newest,
-    popular,
     forYou,
     castings,
     popularProfiles,
